@@ -80,7 +80,7 @@ export default function AppPrivacyPolicyPage() {
         For how {LEGAL_COMPANY} processes data across its websites, consent platform,
         accounts, and other products, see the{" "}
         <a
-          href="https://www.intastellarsolutions.com/about/legal/privacy"
+          href="https://www.intastellar.eu/legal/privacy"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -88,7 +88,7 @@ export default function AppPrivacyPolicyPage() {
         </a>
         . Where storefront visitors interact with your cookie banner, the{" "}
         <a
-          href="https://www.intastellarsolutions.com/about/legal/dpa"
+          href="https://www.intastellar.eu/legal/dpa"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -235,7 +235,7 @@ export default function AppPrivacyPolicyPage() {
         International transfers, where applicable, are handled under safeguards
         described in the{" "}
         <a
-          href="https://www.intastellarsolutions.com/about/legal/privacy"
+          href="https://www.intastellar.eu/legal/privacy"
           target="_blank"
           rel="noopener noreferrer"
         >

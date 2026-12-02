@@ -34,7 +34,7 @@ export function buildLlmTxt(): string {
     `- Shopify integration page: ${SHOPIFY_APP_IDENTITY.shopifyIntegrationUrl}`,
     `- Cookie consents marketing: ${SHOPIFY_APP_IDENTITY.marketingUrl}`,
     `- Intastellar Consents Platform (analytics): ${SHOPIFY_APP_IDENTITY.platformUrl}`,
-    `- Developer: https://www.intastellarsolutions.com/`,
+    `- Developer: https://https://www.intastellar.eu/`,
     `- LinkedIn: https://www.linkedin.com/company/intastellar-solutions/`,
     `- LinkedIn Product: https://www.linkedin.com/products/intastellarsolutions-intastellar-consents/`,
     `- Product Hunt: https://www.producthunt.com/products/intastellar-consents`,

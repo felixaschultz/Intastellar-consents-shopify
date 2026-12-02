@@ -776,7 +776,7 @@ export default function App() {
             <Link to="/legal/privacy">App Privacy Policy</Link>
             <Link to="/legal/terms">App Terms</Link>
             <Link
-              to="https://www.intastellarsolutions.com/about/legal/dpa"
+              to="https://www.intastellar.eu/legal/dpa"
               target="_blank"
               rel="noopener noreferrer"
             >

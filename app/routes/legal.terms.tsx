@@ -77,7 +77,7 @@ export default function AppTermsPage() {
       <p>
         These App Terms are <strong>supplemental</strong> to {LEGAL_COMPANY}&apos;s{" "}
         <a
-          href="https://www.intastellarsolutions.com/about/legal/terms"
+          href="https://www.intastellar.eu/legal/terms"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -85,7 +85,7 @@ export default function AppTermsPage() {
         </a>
         ,{" "}
         <a
-          href="https://www.intastellarsolutions.com/about/legal/privacy"
+          href="https://www.intastellar.eu/legal/privacy"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -93,7 +93,7 @@ export default function AppTermsPage() {
         </a>
         , and, where applicable, the{" "}
         <a
-          href="https://www.intastellarsolutions.com/about/legal/dpa"
+          href="https://www.intastellar.eu/legal/dpa"
           target="_blank"
           rel="noopener noreferrer"
         >

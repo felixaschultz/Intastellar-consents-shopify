@@ -130,7 +130,7 @@ export default function AuthLoginPage() {
             {INTASTELLAR_SUPPORT_LINKS.developerDocs.label}
           </a>
           <a
-            href="https://www.intastellarsolutions.com/about/legal/privacy"
+            href="https://www.intastellar.eu/legal/privacy"
             target="_blank"
             rel="noopener noreferrer"
           >
