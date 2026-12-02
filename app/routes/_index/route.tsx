@@ -472,7 +472,7 @@ export default function App() {
           <div className={styles.trustedByLabel}>TRUSTED BY</div>
           <div className={styles.clientLogos}>
             <img
-              src="https://www.cykelfaergen.info/assets/logo/logo.svg"
+              src="https://www.cykelfaergen.info/assets/img/logo-88.webp?v=1796115921"
               alt="Cykelfærgen Flensborg fjord logo"
               className={styles.clientLogo}
               loading="lazy"
