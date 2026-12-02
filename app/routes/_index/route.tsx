@@ -13,11 +13,17 @@ import {
   LANDING_URL,
 } from "../../lib/landing-content";
 import { APP_LEGAL_LINKS } from "../../lib/legal-content";
-import { SHOPIFY_APP_IDENTITY, INTASTELLAR_SUPPORT_LINKS } from "../../lib/shopify-app-seo";
+import {
+  SHOPIFY_APP_IDENTITY,
+  INTASTELLAR_SUPPORT_LINKS,
+  shopifyAppStoreUrl,
+} from "../../lib/shopify-app-seo";
 import { getPlatformStats, type PlatformStats } from "../../lib/platform-stats.server";
 
 /** JSON-LD for this landing route; root reads `handle.jsonLdSchema` into `<head>`. */
 const jsonLdSchema = buildLandingJsonLd();
+
+const APP_STORE_URL = shopifyAppStoreUrl();
 
 /** Marketing-site banner config — scoped to `/` only via root `handle` (never on embedded `/app`). */
 const landingIntaConfig = {
@@ -330,7 +336,7 @@ export default function App() {
             <Link to="/auth/login" className={styles.headerLoginBtn}>
               Log in
             </Link>
-            <a href="#install" className={styles.headerInstallBtn}>
+            <a href={APP_STORE_URL} className={styles.headerInstallBtn}>
               Install free
             </a>
           </div>
@@ -342,7 +348,7 @@ export default function App() {
           <div className={styles.heroInner}>
             <span className={styles.heroBadge}>
               <span className={styles.heroBadgeDot} aria-hidden="true" />
-              Free to install · EU-hosted · Shopify Customer Privacy API
+              Now on the Shopify App Store · Free to install · EU-hosted
             </span>
             <h1 id="hero-heading" className={styles.heading}>
               Cookie consent for Shopify that{" "}
@@ -353,6 +359,11 @@ export default function App() {
               API all receive the same consent signal. Compliant under GDPR, CCPA and
               other major privacy laws, with no theme code to edit.
             </p>
+
+            <a href={APP_STORE_URL} className={styles.appStoreButton}>
+              Get it on the Shopify App Store →
+            </a>
+            <p className={styles.installAlt}>Or install directly with your shop domain:</p>
 
             <Form id="install" className={styles.installForm} method="post" action="/auth/login">
               <label className={styles.installLabel} htmlFor="shop">
@@ -539,7 +550,7 @@ export default function App() {
                 </li>
               </ul>
               <div className={styles.adCtaRow}>
-                <a href="#install" className={styles.installButton}>
+                <a href={APP_STORE_URL} className={styles.installButton}>
                   Start free trial →
                 </a>
                 <span className={styles.adCtaNote}>Included on the Pro plan</span>
@@ -588,8 +599,8 @@ export default function App() {
               <div className={styles.stepNumber}>1</div>
               <h3 className={styles.stepTitle}>Install the app</h3>
               <p className={styles.stepBody}>
-                Enter your store domain above and approve the permissions in Shopify
-                admin.
+                Add it from the Shopify App Store (or enter your store domain above)
+                and approve the permissions in Shopify admin.
               </p>
             </div>
             <div className={styles.stepCard}>
@@ -677,7 +688,7 @@ export default function App() {
                 <li>✓ Google Consent Mode v2</li>
                 <li>✓ Unlimited banner views</li>
               </ul>
-              <a href="#install" className={styles.pricingCta}>
+              <a href={APP_STORE_URL} className={styles.pricingCta}>
                 Install free
               </a>
             </div>
@@ -760,7 +771,7 @@ export default function App() {
             <p className={styles.finalCtaLead}>
               Install free in two minutes. Upgrade only when you want the insight.
             </p>
-            <a href="#install" className={styles.finalCtaButton}>
+            <a href={APP_STORE_URL} className={styles.finalCtaButton}>
               Install on Shopify →
             </a>
           </div>

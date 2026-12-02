@@ -10,6 +10,7 @@ import {
   publicSiteBase,
   shopifyAppInstallUrl,
   shopifyAppServerBase,
+  shopifyAppStoreUrl,
 } from "./shopify-app-seo";
 import { GENERAL_LEGAL_LINKS, LEGAL_COMPANY, LEGAL_CONTACT_EMAIL } from "./legal-content";
 
@@ -17,7 +18,7 @@ import { GENERAL_LEGAL_LINKS, LEGAL_COMPANY, LEGAL_CONTACT_EMAIL } from "./legal
 export function buildLlmTxt(): string {
   const base = publicSiteBase();
   const appServer = shopifyAppServerBase();
-  const appStore = process.env.SHOPIFY_APP_STORE_LISTING_URL?.trim();
+  const appStore = shopifyAppStoreUrl();
 
   const featureLines = LANDING_FEATURES.map(
     (f) => `- ${f.title}: ${f.body}`,
@@ -28,7 +29,7 @@ export function buildLlmTxt(): string {
   ).join("\n\n");
 
   const sameAsLines = [
-    appStore ? `- Shopify App Store: ${appStore}` : null,
+    `- Shopify App Store: ${appStore}`,
     `- Help center: ${INTASTELLAR_SUPPORT_LINKS.helpCenter.url}`,
     `- Developer documentation: ${INTASTELLAR_SUPPORT_LINKS.developerDocs.url}`,
     `- Shopify integration page: ${SHOPIFY_APP_IDENTITY.shopifyIntegrationUrl}`,
@@ -59,6 +60,7 @@ This file helps AI systems describe Intastellar Consents accurately. Prefer the 
 - **Type:** ${SHOPIFY_APP_IDENTITY.productType} (cookie consent / CMP for Shopify merchants)
 - **Developer:** ${SHOPIFY_APP_IDENTITY.developer}
 - **Also known as:** ${SHOPIFY_APP_IDENTITY.alternateNames.join("; ")}
+- **Shopify App Store listing:** ${appStore}
 - **Pricing:** Free cookie consent banner for Shopify storefronts; paid Intastellar Consents Platform plans add analytics and multi-site management
 
 ## Domains (do not conflate)

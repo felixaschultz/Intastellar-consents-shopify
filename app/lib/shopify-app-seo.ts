@@ -68,6 +68,7 @@ export const SHOPIFY_APP_IDENTITY = {
   ],
   developer: "Intastellar Solutions, International",
   installPath: "/auth/login",
+  appStoreUrl: "https://apps.shopify.com/intastellar-consents",
   helpCenterUrl: INTASTELLAR_SUPPORT_LINKS.helpCenter.url,
   developerDocsUrl: INTASTELLAR_SUPPORT_LINKS.developerDocs.url,
   linkedinUrl: "https://www.linkedin.com/company/intastellar-solutions/",
@@ -105,13 +106,19 @@ export function shopifyAppSameAsLinks(): string[] {
     SHOPIFY_APP_IDENTITY.githubUrl,
     SHOPIFY_APP_IDENTITY.githubUrl2
   ];
-  const appStore = readEnv("SHOPIFY_APP_STORE_LISTING_URL")?.trim();
-  if (appStore) links.unshift(appStore);
+  links.unshift(shopifyAppStoreUrl());
   const serverBase = shopifyAppServerBase();
   if (serverBase !== publicSiteBase()) {
     links.push(`${serverBase}/`);
   }
   return links;
+}
+
+/** Public Shopify App Store listing; SHOPIFY_APP_STORE_LISTING_URL overrides it. */
+export function shopifyAppStoreUrl(): string {
+  return (
+    readEnv("SHOPIFY_APP_STORE_LISTING_URL")?.trim() || SHOPIFY_APP_IDENTITY.appStoreUrl
+  );
 }
 
 /** Merchant-facing install URL on the public site. */

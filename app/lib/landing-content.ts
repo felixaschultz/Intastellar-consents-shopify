@@ -2,8 +2,8 @@ import {
   SHOPIFY_APP_IDENTITY,
   SHOPIFY_APP_META,
   SHOPIFY_APP_URL,
-  shopifyAppInstallUrl,
   shopifyAppSameAsLinks,
+  shopifyAppStoreUrl,
 } from "./shopify-app-seo";
 
 export const LANDING_URL = SHOPIFY_APP_URL;
@@ -59,7 +59,7 @@ export const LANDING_FAQ = [
   {
     question: "Is it in the Shopify App Store?",
     answer:
-      "The App Store listing is in review. Until then you can install directly from this page.",
+      "Yes. Intastellar Consents is listed on the Shopify App Store at apps.shopify.com/intastellar-consents. You can install it from there or straight from this page.",
   },
 ] as const;
 
@@ -96,7 +96,7 @@ export function buildLandingJsonLd() {
         applicationCategory: "BusinessApplication",
         applicationSubCategory: "Shopify app — Cookie consent management",
         operatingSystem: "Shopify",
-        installUrl: shopifyAppInstallUrl(),
+        installUrl: shopifyAppStoreUrl(),
         downloadUrl: LANDING_URL,
         softwareHelp: SHOPIFY_APP_IDENTITY.helpUrl,
         sameAs: shopifyAppSameAsLinks(),

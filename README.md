@@ -87,7 +87,7 @@ Set when the app is listed:
 
 | Variable | Description |
 | -------- | ----------- |
-| `SHOPIFY_APP_STORE_LISTING_URL` | Public App Store URL — added to JSON-LD `sameAs` so search/AI link the product |
+| `SHOPIFY_APP_STORE_LISTING_URL` | Overrides the public App Store URL (default `https://apps.shopify.com/intastellar-consents`) used for landing CTAs, JSON-LD `installUrl`/`sameAs` and `llm.txt` |
 | `PUBLIC_SITE_URL` | Public marketing site (default `https://consentsplatform.com`) — sitemap, canonical URLs, JSON-LD, install links |
 | `SHOPIFY_APP_URL` | Shopify OAuth / embedded app server (default `https://app.consentsmanagement.com`) — must match `shopify.app.toml` |
 
