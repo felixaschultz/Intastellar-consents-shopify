@@ -21,10 +21,15 @@ function sanitizeGtmContainerId(raw: string | undefined): string | undefined {
   return /^GTM-[A-Z0-9]+$/i.test(id) ? id.toUpperCase() : undefined;
 }
 
+/** Merges a route's static `handle` with the env-dependent `landingHead` its loader returns. */
 function useLandingHandle(): LandingHeadHandle | undefined {
   const matches = useMatches();
   for (let i = matches.length - 1; i >= 0; i--) {
-    const handle = matches[i].handle as LandingHeadHandle | undefined;
+    const data = matches[i].data as { landingHead?: LandingHeadHandle } | undefined;
+    const handle = {
+      ...(matches[i].handle as LandingHeadHandle | undefined),
+      ...data?.landingHead,
+    };
     if (
       handle?.googleTagManagerId ||
       handle?.jsonLdSchema ||
@@ -96,7 +101,7 @@ export default function App() {
               __html: `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
 new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
 j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;d.head.appendChild(j);
 })(window,document,'script','dataLayer','${gtmId}');`,
             }}
           />

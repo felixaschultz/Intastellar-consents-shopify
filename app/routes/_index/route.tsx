@@ -25,14 +25,14 @@ const jsonLdSchema = buildLandingJsonLd();
 
 const APP_STORE_URL = shopifyAppStoreUrl();
 
-/** Marketing-site banner config — scoped to `/` only via root `handle` (never on embedded `/app`). */
-const landingIntaConfig = {
+/** Marketing-site banner config — scoped to `/` only via the loader's `landingHead` (never on embedded `/app`). */
+const buildLandingIntaConfig = (rootDomain: string) => ({
   policy_link: {
     url: "https://intastellar.eu/legal/privacy",
     target: "_blank",
   },
   settings: {
-    rootDomain: process.env.VITE_INTA_LANDING_ROOT_DOMAIN || "consentsplatform.com",
+    rootDomain,
     company: "Intastellar Solutions, International",
     color: "rgb(163, 133, 64)",
     language: "auto",
@@ -43,16 +43,11 @@ const landingIntaConfig = {
     keepInLocalStorage: [],
     logo: "https://consentsplatform.com/assets/combined-intastellar-shopify-9l5Y1w6a.svg",
   },
-};
+});
 
-/**
- * Read in root via useMatches() to inject GTM, JSON-LD, and Intastellar banner only on this route.
- * Set `VITE_GTM_CONTAINER_ID=GTM-XXXX` in `.env`.
- */
+/** Read in root via useMatches() to inject JSON-LD and the banner scripts only on this route. */
 export const handle = {
-  googleTagManagerId: process.env.VITE_GTM_CONTAINER_ID || "",
   jsonLdSchema,
-  intaConfig: landingIntaConfig,
   headScripts: [
     {
       src: "https://consents.cdn.intastellarsolutions.com/uc.js",
@@ -80,7 +75,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     throw redirect("/auth/login");
   }
 
-  return { platformStats: await getPlatformStats() };
+  /**
+   * Env-dependent head config comes from the loader, not `handle`: the client
+   * bundle has no runtime env, so reading `process.env` in module scope gave the
+   * browser different values than the server and broke hydration.
+   * Set `VITE_GTM_CONTAINER_ID=GTM-XXXX` in `.env`.
+   */
+  return {
+    platformStats: await getPlatformStats(),
+    landingHead: {
+      googleTagManagerId: process.env.VITE_GTM_CONTAINER_ID || "",
+      intaConfig: buildLandingIntaConfig(
+        process.env.VITE_INTA_LANDING_ROOT_DOMAIN || "consentsplatform.com",
+      ),
+    },
+  };
 };
 
 export const meta = () => {
@@ -309,6 +318,19 @@ function PlatformStatsSection({ stats }: { stats: PlatformStats }) {
 
 export default function App() {
   const { platformStats } = useLoaderData<typeof loader>();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
+  const closeMenu = () => setMenuOpen(false);
+
   return (
     <div className={styles.page}>
       <a href="#main-content" className={styles.skipLink}>
@@ -325,20 +347,42 @@ export default function App() {
             />
             <span className={styles.forShopifyPill}>for Shopify</span>
           </Link>
-          <nav aria-label="Main" className={styles.mainNav}>
-            <a href="#features">Features</a>
-            <a href="#ads">Ad tracking</a>
-            <a href="#how">How it works</a>
-            <a href="#pricing">Pricing</a>
-            <a href="#faq">FAQ</a>
-          </nav>
-          <div className={styles.headerActions}>
-            <Link to="/auth/login" className={styles.headerLoginBtn}>
-              Log in
-            </Link>
-            <a href={APP_STORE_URL} className={styles.headerInstallBtn}>
-              Install free
-            </a>
+          <button
+            type="button"
+            className={styles.menuToggle}
+            aria-expanded={menuOpen}
+            aria-controls="site-nav"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+              {menuOpen ? (
+                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              ) : (
+                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              )}
+            </svg>
+          </button>
+          {/* Inline on desktop; a dropdown panel below the bar on small screens. */}
+          <div
+            id="site-nav"
+            className={`${styles.navPanel} ${menuOpen ? styles.navPanelOpen : ""}`}
+          >
+            <nav aria-label="Main" className={styles.mainNav} onClick={closeMenu}>
+              <a href="#features">Features</a>
+              <a href="#ads">Ad tracking</a>
+              <a href="#how">How it works</a>
+              <a href="#pricing">Pricing</a>
+              <a href="#faq">FAQ</a>
+            </nav>
+            <div className={styles.headerActions}>
+              <Link to="/auth/login" className={styles.headerLoginBtn}>
+                Log in
+              </Link>
+              <a href={APP_STORE_URL} className={styles.headerInstallBtn}>
+                Install free
+              </a>
+            </div>
           </div>
         </div>
       </header>
@@ -348,7 +392,10 @@ export default function App() {
           <div className={styles.heroInner}>
             <span className={styles.heroBadge}>
               <span className={styles.heroBadgeDot} aria-hidden="true" />
-              Now on the Shopify App Store · Free to install · EU-hosted
+              <span>
+                Now on the Shopify App Store · Free to install
+                <span className={styles.heroBadgeExtra}> · EU-hosted</span>
+              </span>
             </span>
             <h1 id="hero-heading" className={styles.heading}>
               Cookie consent for Shopify that{" "}
@@ -492,12 +539,6 @@ export default function App() {
             <img
               src="https://waterless.dk/wp-content/uploads/2025/11/Waterless-scandinavia.png"
               alt="Waterless Scandinavia logo"
-              className={`${styles.clientLogo} ${styles.largerLogo}`}
-              loading="lazy"
-            />
-            <img
-              src="https://vojens-bc.dk/wp-content/uploads/2026/05/vbc-logo-v2-319.png"
-              alt="Vojens Badminton Club logo"
               className={`${styles.clientLogo} ${styles.largerLogo}`}
               loading="lazy"
             />
