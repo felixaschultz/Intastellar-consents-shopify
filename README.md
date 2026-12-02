@@ -35,7 +35,7 @@ CLI will link `client_id`, tunnel URL, and `redirect_urls` in `shopify.app.toml`
 ## References
 
 - [Intastellar developer documentation](https://inta.dev)
-- [Intastellar help center](https://help.intastellarsolutions.com)
+- [Intastellar help center](https://help.intastellar.eu)
 - [Theme app extensions](https://shopify.dev/docs/apps/build/online-store/theme-app-extensions)
 
 ## Scripts

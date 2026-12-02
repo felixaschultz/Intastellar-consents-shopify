@@ -42,7 +42,7 @@ export const SHOPIFY_APP_URL = PUBLIC_SITE_URL;
 
 export const INTASTELLAR_SUPPORT_LINKS = {
   helpCenter: {
-    url: "https://help.intastellarsolutions.com",
+    url: "https://help.intastellar.eu",
     label: "Help center",
   },
   developerDocs: {

@@ -2,11 +2,11 @@ import { useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { Form, Link, useActionData, useLoaderData } from "@remix-run/react";
 import { login } from "../../shopify.server";
-import logo from "../../assets/combined-intastellar-shopify.svg";
 import {
   INTASTELLAR_SUPPORT_LINKS,
   PUBLIC_SITE_URL,
   SHOPIFY_APP_META,
+  shopifyAppStoreUrl,
 } from "../../lib/shopify-app-seo";
 import { APP_LEGAL_LINKS } from "../../lib/legal-content";
 import { loginErrorMessage } from "./error.server";
@@ -36,6 +36,14 @@ export const meta = () => [
   { tagName: "link", rel: "canonical", href: `${PUBLIC_SITE_URL}auth/login` },
 ];
 
+const APP_STORE_URL = shopifyAppStoreUrl();
+
+const HIGHLIGHTS = [
+  "Google Consent Mode v2 & Meta Pixel in sync",
+  "Shopify Customer Privacy API, one consent ID",
+  "EU-hosted, no theme code to edit",
+] as const;
+
 export default function AuthLoginPage() {
   const { errors, shopFromQuery } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
@@ -45,101 +53,143 @@ export default function AuthLoginPage() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <Link to="/" className={styles.homeLink}>
-          ← Back to home
-        </Link>
+        <div className={styles.headerInner}>
+          <Link to="/" className={styles.logoLink}>
+            <img
+              src="https://intastellar.eu/assets/logos/intastellar-consents-logo.svg"
+              alt="Intastellar Consents by Intastellar Solutions, International"
+              className={styles.logoImage}
+            />
+            <span className={styles.forShopifyPill}>for Shopify</span>
+          </Link>
+          <Link to="/" className={styles.homeLink}>
+            <span aria-hidden="true">←</span> Back to site
+          </Link>
+        </div>
       </header>
 
       <main className={styles.main}>
-        <div className={styles.card}>
-          <Link to="/" className={styles.logoLink}>
-            <img
-              src={logo}
-              alt="Intastellar Consents for Shopify"
-              className={styles.logoImage}
-            />
-          </Link>
+        <div className={styles.layout}>
+          <section className={styles.card} aria-labelledby="login-heading">
+            <h1 id="login-heading" className={styles.title}>
+              Log in to your store
+            </h1>
+            <p className={styles.lead}>
+              Enter your Shopify store domain and we&rsquo;ll open Intastellar
+              Consents in your Shopify admin.
+            </p>
 
-          <h1 className={styles.title}>Log in</h1>
-          <p className={styles.lead}>
-            Enter your Shopify store domain to open Intastellar Consents in your
-            admin and manage your cookie consent banner.
-          </p>
+            <Form className={styles.form} method="post" action="/auth/login">
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="shop">
+                  Shop domain
+                </label>
+                <input
+                  id="shop"
+                  className={`${styles.input}${fieldErrors.shop ? ` ${styles.inputError}` : ""}`}
+                  type="text"
+                  name="shop"
+                  value={shop}
+                  onChange={(e) => setShop(e.target.value)}
+                  autoComplete="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  inputMode="url"
+                  placeholder="your-store.myshopify.com"
+                  aria-invalid={fieldErrors.shop ? "true" : "false"}
+                  aria-describedby={fieldErrors.shop ? "shop-error" : "shop-help"}
+                  required
+                />
+                {fieldErrors.shop ? (
+                  <p id="shop-error" className={styles.fieldError} role="alert">
+                    {fieldErrors.shop}
+                  </p>
+                ) : (
+                  <p id="shop-help" className={styles.fieldHelp}>
+                    Your .myshopify.com address, or a custom domain connected to
+                    your store.
+                  </p>
+                )}
+              </div>
 
-          <Form className={styles.form} method="post" action="/auth/login">
-            <div>
-              <label className={styles.fieldLabel} htmlFor="shop">
-                Shop domain
-              </label>
-              <input
-                id="shop"
-                className={`${styles.input}${fieldErrors.shop ? ` ${styles.inputError}` : ""}`}
-                type="text"
-                name="shop"
-                value={shop}
-                onChange={(e) => setShop(e.target.value)}
-                autoComplete="url"
-                placeholder="your-store.myshopify.com"
-                aria-invalid={fieldErrors.shop ? "true" : "false"}
-                aria-describedby={fieldErrors.shop ? "shop-error" : "shop-help"}
-                required
-              />
-              {fieldErrors.shop ? (
-                <p id="shop-error" className={styles.fieldError} role="alert">
-                  {fieldErrors.shop}
-                </p>
-              ) : (
-                <p id="shop-help" className={styles.fieldHelp}>
-                  Use your .myshopify.com address or a custom domain connected to
-                  your store.
-                </p>
-              )}
+              <button className={styles.submit} type="submit">
+                Continue with Shopify →
+              </button>
+            </Form>
+
+            <p className={styles.legal}>
+              By continuing you agree to the{" "}
+              <Link to={APP_LEGAL_LINKS.terms}>App Terms</Link> and{" "}
+              <Link to={APP_LEGAL_LINKS.privacy}>Privacy Policy</Link>.
+            </p>
+
+            <div className={styles.installBox}>
+              <span>Not installed yet?</span>
+              <a href={APP_STORE_URL}>Get it on the Shopify App Store →</a>
             </div>
+          </section>
 
-            <button className={styles.submit} type="submit">
-              Continue with Shopify
-            </button>
-          </Form>
-
-          <div className={styles.divider} aria-hidden="true">
-            or
-          </div>
-
-          <nav className={styles.secondaryLinks} aria-label="Related links">
-            <Link to="/">New to Intastellar Consents? View the landing page</Link>
-          </nav>
+          <aside className={styles.brandPanel} aria-label="About Intastellar Consents">
+            <span className={styles.brandEyebrow}>Intastellar Consents</span>
+            <p className={styles.brandTitle}>
+              Cookie consent that keeps your ads tracking.
+            </p>
+            <ul className={styles.brandList}>
+              {HIGHLIGHTS.map((item) => (
+                <li key={item}>
+                  <span className={styles.brandCheck} aria-hidden="true">
+                    ✓
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <p className={styles.brandHelp}>
+              Need help?{" "}
+              <a
+                href={INTASTELLAR_SUPPORT_LINKS.helpCenter.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Visit the help center
+              </a>
+            </p>
+          </aside>
         </div>
       </main>
 
       <footer className={styles.footer}>
-        <nav className={styles.footerLinks} aria-label="Site links">
-          <Link to={APP_LEGAL_LINKS.privacy}>App Privacy</Link>
-          <Link to={APP_LEGAL_LINKS.terms}>App Terms</Link>
-          <a
-            href={INTASTELLAR_SUPPORT_LINKS.helpCenter.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {INTASTELLAR_SUPPORT_LINKS.helpCenter.label}
-          </a>
-          <a
-            href={INTASTELLAR_SUPPORT_LINKS.developerDocs.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {INTASTELLAR_SUPPORT_LINKS.developerDocs.label}
-          </a>
-          <a
-            href="https://www.intastellar.eu/legal/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            General Privacy
-          </a>
-        </nav>
-        <p className={styles.footerCopy}>
-          © {new Date().getFullYear()} Intastellar Solutions, International
-        </p>
+        <div className={styles.footerInner}>
+          <span>
+            &copy; {new Date().getFullYear()} Intastellar Solutions, International
+          </span>
+          <nav className={styles.footerLinks} aria-label="Site links">
+            <Link to={APP_LEGAL_LINKS.privacy}>App Privacy</Link>
+            <Link to={APP_LEGAL_LINKS.terms}>App Terms</Link>
+            <a
+              href={INTASTELLAR_SUPPORT_LINKS.helpCenter.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {INTASTELLAR_SUPPORT_LINKS.helpCenter.label}
+            </a>
+            <a
+              href={INTASTELLAR_SUPPORT_LINKS.developerDocs.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {INTASTELLAR_SUPPORT_LINKS.developerDocs.label}
+            </a>
+            <a
+              href="https://www.intastellar.eu/legal/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              General Privacy
+            </a>
+          </nav>
+        </div>
       </footer>
     </div>
   );
