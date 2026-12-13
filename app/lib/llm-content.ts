@@ -25,7 +25,8 @@ export function buildLlmTxt(): string {
   ).join("\n");
 
   const faqLines = LANDING_FAQ.map(
-    (item) => `### ${item.question}\n${item.answer}`,
+    (item) =>
+      `### ${item.question}\n${item.answer}${"link" in item ? ` ${item.link.href}` : ""}`,
   ).join("\n\n");
 
   const sameAsLines = [

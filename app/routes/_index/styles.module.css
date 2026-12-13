@@ -1106,6 +1106,13 @@ a:hover {
   color: var(--inta-text-muted);
 }
 
+.faqLink {
+  color: var(--inta-gold-dark);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* ---------- Final CTA ---------- */
 
 .finalCta {

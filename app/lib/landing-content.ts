@@ -61,6 +61,15 @@ export const LANDING_FAQ = [
     answer:
       "Yes. Intastellar Consents is listed on the Shopify App Store at apps.shopify.com/intastellar-consents. You can install it from there or straight from this page.",
   },
+  {
+    question: "Not on Shopify? Does it work with WordPress?",
+    answer:
+      "Yes. Intastellar Consents also runs on WordPress through the official plugin, with the same banner, Google Consent Mode v2 and consent analytics.",
+    link: {
+      label: "See the WordPress integration",
+      href: SHOPIFY_APP_IDENTITY.wordpressIntegrationUrl,
+    },
+  },
 ] as const;
 
 export function buildLandingJsonLd() {

@@ -85,6 +85,8 @@ export const SHOPIFY_APP_IDENTITY = {
     "https://www.intastellar.eu",
   shopifyIntegrationUrl:
     "https://www.intastellar.eu/integrations/shopify",
+  wordpressIntegrationUrl:
+    "https://www.intastellar.eu/integrations/wordpress",
   platformUrl: "https://www.intastellarconsents.com",
   publicSiteHost: "consentsplatform.com",
   appServerHost: "app.consentsmanagement.com",

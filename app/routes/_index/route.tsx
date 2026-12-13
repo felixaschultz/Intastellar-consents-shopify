@@ -798,7 +798,17 @@ export default function App() {
             {LANDING_FAQ.map((item) => (
               <div key={item.question} className={styles.faqItem}>
                 <dt className={styles.faqQuestion}>{item.question}</dt>
-                <dd className={styles.faqAnswer}>{item.answer}</dd>
+                <dd className={styles.faqAnswer}>
+                  {item.answer}
+                  {"link" in item ? (
+                    <>
+                      {" "}
+                      <a className={styles.faqLink} href={item.link.href}>
+                        {item.link.label} →
+                      </a>
+                    </>
+                  ) : null}
+                </dd>
               </div>
             ))}
           </dl>
