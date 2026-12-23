@@ -54,3 +54,22 @@ uri = "/webhooks/customers/redact"
 [[webhooks.subscriptions]]
 compliance_topics = ["shop/redact"]
 uri = "/webhooks/shop/redact"
+
+# Origins the storefront code contacts (theme app extension -> uc.js and the
+# scripts it loads). Enforced by Shopify as a storefront CSP; max 30 entries,
+# a "*." wildcard does not cover the bare host.
+# @see https://shopify.dev/docs/apps/build/security/storefront/declare-network-access
+[network_access]
+allowed_sources = [
+  # uc.js (extension block), uc-core.js, cb.js, languages, vendors
+  "https://consents.cdn.intastellarsolutions.com",
+  "https://cdn.intastellar.eu",
+  # analytics.js, logo, cookie-events API, GVL/presets API, config.js + CSS, form consent collect
+  "https://*.intastellarsolutions.com",
+  # cookie list + geo API, beacon collector
+  "https://www.intastellarconsents.com",
+  "https://www.consentsmanagement.com",
+  # Only loaded on demand: YouTube placeholders for blocked embeds, Amazon ads consent
+  "https://img.youtube.com",
+  "https://c.amazon-adsystem.com",
+]
