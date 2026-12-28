@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFetcher, useRevalidator } from "@remix-run/react";
 import {
   Banner,
@@ -7,15 +7,12 @@ import {
   Button,
   InlineStack,
   Link,
-  List,
   Modal,
   ProgressBar,
   Text,
 } from "@shopify/polaris";
 
 const ONBOARDING_SKIP_SESSION_KEY = "inta_onboarding_skip_session";
-
-const STEP_COUNT = 5;
 
 type OnboardingActionResponse =
   | { ok: true; intent: "completeOnboarding" }
@@ -24,13 +21,24 @@ type OnboardingActionResponse =
 type Props = {
   themeEditorEmbedUrl: string;
   docsUrl: string;
+  storefrontUrl: string;
   onboardingCompleted: boolean;
+  /** Banner settings have been saved to the shop at least once. */
+  settingsSaved: boolean;
+  embedStatus: "active" | "inactive" | "unknown";
+  checkingEmbed: boolean;
+  onRecheckEmbed: () => void;
 };
 
 export function IntastellarOnboardingModal({
   themeEditorEmbedUrl,
   docsUrl,
+  storefrontUrl,
   onboardingCompleted,
+  settingsSaved,
+  embedStatus,
+  checkingEmbed,
+  onRecheckEmbed,
 }: Props) {
   const fetcher = useFetcher<OnboardingActionResponse>();
   const revalidator = useRevalidator();
@@ -38,7 +46,8 @@ export function IntastellarOnboardingModal({
   const [skippedThisSession, setSkippedThisSession] = useState(false);
   const [storageReady, setStorageReady] = useState(false);
   const [reopen, setReopen] = useState(false);
-  const [step, setStep] = useState(0);
+  // Can't be detected, so it's ticked once the merchant opens their store.
+  const [storeViewed, setStoreViewed] = useState(false);
   /** True while this fetcher is mid-request; used so stale success data doesn’t close “Show setup guide”. */
   const onboardingFetchActiveRef = useRef(false);
 
@@ -76,7 +85,6 @@ export function IntastellarOnboardingModal({
           sessionStorage.removeItem(ONBOARDING_SKIP_SESSION_KEY);
         }
         setReopen(false);
-        setStep(0);
         revalidator.revalidate();
       }
     }
@@ -86,24 +94,17 @@ export function IntastellarOnboardingModal({
     storageReady &&
     ((!onboardingCompleted && !skippedThisSession) || reopen);
 
-  const closeModal = useCallback(() => {
-    setReopen(false);
-    setStep(0);
-  }, []);
+  const closeModal = useCallback(() => setReopen(false), []);
 
   const skipForNow = useCallback(() => {
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.setItem(ONBOARDING_SKIP_SESSION_KEY, "1");
     }
     setSkippedThisSession(true);
-    setStep(0);
     if (reopen) setReopen(false);
   }, [reopen]);
 
-  const openGuideAgain = useCallback(() => {
-    setReopen(true);
-    setStep(0);
-  }, []);
+  const openGuideAgain = useCallback(() => setReopen(true), []);
 
   const completeOnboarding = useCallback(() => {
     const fd = new FormData();
@@ -121,17 +122,54 @@ export function IntastellarOnboardingModal({
       ? fetcher.data.message
       : null;
 
-  const primaryAction =
-    step < STEP_COUNT - 1
-      ? {
-          content: "Next",
-          onAction: () => setStep((s) => Math.min(s + 1, STEP_COUNT - 1)),
-        }
-      : {
-          content: completing ? "Saving…" : "Finish setup",
-          onAction: completeOnboarding,
-          loading: completing,
-        };
+  const embedActive = embedStatus === "active";
+  const steps: ChecklistStep[] = [
+    {
+      title: "Customize and save your banner",
+      done: settingsSaved,
+      body: "Set your privacy policy link, colors and logo on this page, then click Save in the bar at the top. The defaults work for many stores.",
+      action: settingsSaved ? null : (
+        <Button onClick={handleModalClose}>Customize banner</Button>
+      ),
+    },
+    {
+      title: "Activate the app embed",
+      done: embedActive,
+      body:
+        embedStatus === "unknown"
+          ? "We couldn't check your theme. Turn on Intastellar Consents under App embeds in the theme editor, then save the theme."
+          : "Turn on Intastellar Consents under App embeds in the theme editor, then save the theme. The banner won't show until you do.",
+      action: embedActive ? null : (
+        <InlineStack gap="200">
+          <Button variant="primary" url={themeEditorEmbedUrl} target="_blank">
+            Activate
+          </Button>
+          <Button loading={checkingEmbed} onClick={onRecheckEmbed}>
+            Check again
+          </Button>
+        </InlineStack>
+      ),
+    },
+    {
+      title: "Check the banner on your store",
+      done: storeViewed,
+      body: "Open your store in a private window to see the banner the way a new visitor does.",
+      action: storeViewed ? null : (
+        <Button
+          url={storefrontUrl}
+          target="_blank"
+          onClick={() => setStoreViewed(true)}
+        >
+          View store
+        </Button>
+      ),
+    },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  // If the theme couldn't be read, don't trap the merchant in the guide.
+  const required = settingsSaved && embedStatus !== "inactive";
+  // Only the first unfinished step is expanded, so the next action is obvious.
+  const nextIndex = steps.findIndex((s) => !s.done);
 
   return (
     <>
@@ -146,134 +184,107 @@ export function IntastellarOnboardingModal({
       <Modal
         open={showModal}
         onClose={handleModalClose}
-        title="Get started with Intastellar Consents"
-        size="large"
-        primaryAction={primaryAction}
+        title="Set up Intastellar Consents"
+        primaryAction={{
+          content: completing ? "Saving…" : "Finish setup",
+          onAction: completeOnboarding,
+          loading: completing,
+          disabled: !required,
+        }}
         secondaryActions={[
-          ...(step > 0
-            ? [
-                {
-                  content: "Back",
-                  onAction: () => setStep((s) => Math.max(0, s - 1)),
-                },
-              ]
-            : []),
           {
-            content: "Skip for now",
-            onAction: skipForNow,
+            content: reopen ? "Close" : "Skip for now",
+            onAction: handleModalClose,
             disabled: completing,
           },
         ]}
       >
         <Modal.Section>
           <BlockStack gap="400">
-            <ProgressBar
-              progress={((step + 1) / STEP_COUNT) * 100}
-              size="small"
-            />
-            <Text as="p" variant="bodySm" tone="subdued">
-              Step {step + 1} of {STEP_COUNT}
-            </Text>
+            <BlockStack gap="200">
+              <Text as="p" variant="bodySm" tone="subdued">
+                {doneCount} of {steps.length} done
+              </Text>
+              <ProgressBar
+                progress={(doneCount / steps.length) * 100}
+                size="small"
+                tone={doneCount === steps.length ? "success" : "highlight"}
+              />
+            </BlockStack>
 
             {onboardingError ? (
               <Banner tone="critical">{onboardingError}</Banner>
             ) : null}
 
-            {step === 0 ? (
-              <BlockStack gap="300">
-                <Text as="p" variant="bodyMd">
-                  This app adds the Intastellar Consents cookie consent banner to your
-                  storefront. The banner loads automatically to your store pages - no coding needed.
-                </Text>
-                <Text as="p" variant="bodyMd">
-                  These steps take a few minutes: configure the banner, save,
-                  then enable the embed in your theme.
-                </Text>
-              </BlockStack>
-            ) : null}
-
-            {step === 1 ? (
-              <BlockStack gap="300">
-                <Text as="p" variant="bodyMd" fontWeight="semibold">
-                  Configure your banner
-                </Text>
-                <List type="number">
-                  <List.Item>
-                    Set your <strong>privacy policy URL</strong> (required for
-                    the banner link).
-                  </List.Item>
-                  <List.Item>
-                    Adjust <strong>company name</strong>,{" "}
-                    <strong>colors</strong>, <strong>logo</strong>, and layout
-                    if you like—defaults work for many stores.
-                  </List.Item>
-                  <List.Item>
-                    Optional: add Google Analytics / gtag ID or cookie lists if
-                    your Intastellar Consents setup needs them.
-                  </List.Item>
-                </List>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  You’ll find these fields in the{" "}
-                  <strong>Banner configuration</strong> card on this page.
-                </Text>
-              </BlockStack>
-            ) : null}
-
-            {step === 2 ? (
-              <BlockStack gap="300">
-                <Text as="p" variant="bodyMd" fontWeight="semibold">
-                  Save your settings
-                </Text>
-                <Text as="p" variant="bodyMd">
-                  Click <strong>Save</strong> in the banner configuration form so
-                  your choices are stored on this app installation. The theme
-                  embed reads them from{" "}
-                  <code>app.metafields</code> when the storefront loads.
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  You can change settings any time—just save again after edits.
-                </Text>
-              </BlockStack>
-            ) : null}
-
-            {step === 3 ? (
-              <BlockStack gap="300">
-                <Text as="p" variant="bodyMd" fontWeight="semibold">
-                  Turn on the theme app embed
-                </Text>
-                <Text as="p" variant="bodyMd">
-                  Open the theme editor and enable the{" "}
-                  <strong>Intastellar Consents</strong> app embed under{" "}
-                  <strong>App embeds</strong>, then save the theme. Without this,
-                  the banner will not appear on your store.
-                </Text>
-                <InlineStack gap="300" wrap>
-                  <Button url={themeEditorEmbedUrl} target="_blank">
-                    Open theme editor
-                  </Button>
-                  <Link url={docsUrl} target="_blank">
-                    Intastellar Consents documentation
-                  </Link>
+            <BlockStack gap="300">
+              {steps.map((step, i) => (
+                <InlineStack key={step.title} gap="300" blockAlign="start" wrap={false}>
+                  <StepMarker done={step.done} />
+                  <BlockStack gap="200">
+                    <Text
+                      as="h3"
+                      variant="headingSm"
+                      tone={step.done ? "subdued" : undefined}
+                    >
+                      {step.title}
+                    </Text>
+                    {i === nextIndex ? (
+                      <>
+                        <Text as="p" variant="bodyMd">
+                          {step.body}
+                        </Text>
+                        {step.action}
+                      </>
+                    ) : null}
+                  </BlockStack>
                 </InlineStack>
-              </BlockStack>
-            ) : null}
+              ))}
+            </BlockStack>
 
-            {step === 4 ? (
-              <BlockStack gap="300">
-                <Text as="p" variant="bodyMd" fontWeight="semibold">
-                  You’re ready
-                </Text>
-                <Text as="p" variant="bodyMd">
-                  After saving your banner settings and enabling the embed,
-                  visit your storefront to confirm the banner appears. Tap{" "}
-                  <strong>Finish setup</strong> to hide this guide; you can
-                  reopen it anytime with <strong>Show setup guide</strong>.
-                </Text>
-              </BlockStack>
-            ) : null}
+            <Text as="p" variant="bodySm" tone="subdued">
+              Need more detail? Read the{" "}
+              <Link url={docsUrl} target="_blank">
+                documentation
+              </Link>
+              .
+            </Text>
           </BlockStack>
         </Modal.Section>
       </Modal>
     </>
+  );
+}
+
+type ChecklistStep = {
+  title: string;
+  done: boolean;
+  body: string;
+  action: ReactNode;
+};
+
+function StepMarker({ done }: { done: boolean }) {
+  return (
+    <span
+      aria-label={done ? "Done" : "Not done"}
+      role="img"
+      style={{
+        flexShrink: 0,
+        width: 20,
+        height: 20,
+        borderRadius: "50%",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 12,
+        lineHeight: 1,
+        color: "var(--p-color-text-inverse)",
+        background: done ? "var(--p-color-bg-fill-success)" : "transparent",
+        border: done
+          ? "none"
+          : "1.5px dashed var(--p-color-border-secondary)",
+      }}
+    >
+      {done ? "✓" : null}
+    </span>
   );
 }

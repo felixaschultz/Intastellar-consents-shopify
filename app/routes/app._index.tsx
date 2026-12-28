@@ -7,7 +7,6 @@ import {
 } from "@remix-run/react";
 import {
   Page,
-  Layout,
   Text,
   Card,
   Button,
@@ -17,9 +16,19 @@ import {
   Select,
   InlineStack,
   Banner,
-  Image,
+  Collapsible,
+  FooterHelp,
+  FormLayout,
+  Link,
 } from "@shopify/polaris";
-import { TitleBar } from "@shopify/app-bridge-react";
+import { SaveBar, TitleBar, useAppBridge } from "@shopify/app-bridge-react";
+import { AppEmbedStatusCard } from "../components/settings/AppEmbedStatusCard";
+import { ColorField } from "../components/settings/ColorField";
+import { LogoPicker } from "../components/settings/LogoPicker";
+import { RequiredCookiesList } from "../components/settings/RequiredCookiesList";
+import { TagInput } from "../components/settings/TagInput";
+import { IntegrationStatusList } from "../components/settings/IntegrationStatusList";
+import { shopifyStandardCookies } from "../lib/shopify-standard-cookies";
 import { authenticate } from "../shopify.server";
 import {
   defaultIntaConfig,
@@ -30,14 +39,16 @@ import {
   saveAppInstallationIntaConfig,
   saveOnboardingState,
   type IntaConfig,
-  type IntaRequiredCookie,
 } from "../lib/intastellar-metafields.server";
 import {
   BANNER_LANGUAGE_OPTIONS,
   normalizeBannerLanguage,
 } from "../lib/intastellar-banner-languages";
 import { fetchShopBrandAssets } from "../lib/shop-brand-logo.server";
-import { buildThemeEditorAppEmbedUrl } from "../lib/theme-app-extension.server";
+import {
+  buildThemeEditorAppEmbedUrl,
+  fetchAppEmbedStatus,
+} from "../lib/theme-app-extension.server";
 import { throwGraphqlFailure } from "../lib/admin-graphql.server";
 import { publicSiteBase, SHOPIFY_APP_IDENTITY } from "../lib/shopify-app-seo";
 
@@ -79,7 +90,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // The installation query doesn't depend on shop data for its own request
   // (only for parsing a fallback default afterward), so run both network
   // calls concurrently instead of awaiting them back-to-back.
-  const [shopRes, homeDataRaw] = await Promise.all([
+  const [shopRes, homeDataRaw, appEmbedStatus] = await Promise.all([
     admin.graphql(
       `#graphql
       query IntaBannerLoader {
@@ -94,6 +105,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }`,
     ),
     fetchAppInstallationHomeRaw(admin),
+    fetchAppEmbedStatus(admin),
   ]);
   const shopJson = (await shopRes.json()) as {
     data?: {
@@ -133,7 +145,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ) ??
     `https://${shopNode.myshopifyDomain}/admin/themes/current/editor?context=apps`;
   /** Settings → Customer privacy (cookie banner, regions, consent activity in Shopify admin). */
-  const shopifyConsentLogOverviewUrl = `https://${shopNode.myshopifyDomain}/admin/settings/privacy/consent-log`;
+  // Shopify admin pages refuse to load inside the app iframe, so this link
+  // must open in the top window (see AppEmbedStatusCard).
+  const storeHandle = String(shopNode.myshopifyDomain).replace(
+    /\.myshopify\.com$/,
+    "",
+  );
+  const shopifyConsentLogOverviewUrl = `https://admin.shopify.com/store/${storeHandle}/settings/privacy/consent-log`;
   return {
     config,
     shop: {
@@ -143,6 +161,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     },
     themeEditorEmbedUrl,
     shopifyConsentLogOverviewUrl,
+    appEmbedStatus,
+    settingsSaved: Boolean(homeDataRaw.bannerRaw),
+    storefrontUrl: `https://${primaryDomainHost || shopNode.myshopifyDomain}`,
     onboardingCompleted: onboarding.completed,
     // Must be a different site from the app so the preview runs in its own
     // process (see routes/banner-preview.ts). In dev, PUBLIC_SITE_URL points
@@ -153,14 +174,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
-// "loadShopLogo" only reads brand assets, so there's nothing to refresh
+// "loadShopLogo" and "checkEmbed" only read data, so there's nothing to refresh
 // afterwards. Revalidating re-ran this loader (auth + Admin API calls) and
 // re-rendered the whole form a few seconds into every page load.
+const READ_ONLY_INTENTS = new Set(["loadShopLogo", "checkEmbed"]);
 export const shouldRevalidate: ShouldRevalidateFunction = ({
   formData,
   defaultShouldRevalidate,
 }) => {
-  if (formData?.get("intent") === "loadShopLogo") return false;
+  if (READ_ONLY_INTENTS.has(String(formData?.get("intent") ?? ""))) {
+    return false;
+  }
   return defaultShouldRevalidate;
 };
 
@@ -168,6 +192,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
+
+  if (intent === "checkEmbed") {
+    return {
+      ok: true as const,
+      intent: "checkEmbed" as const,
+      status: await fetchAppEmbedStatus(admin),
+    };
+  }
 
   const shopRes = await admin.graphql(
     `#graphql
@@ -294,23 +326,165 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return { ok: true as const, config };
 };
 
+const LAYOUT_OPTIONS = [
+  { label: "Overlay", value: "overlay" },
+  { label: "Full width banner", value: "banner" },
+  { label: "Banner", value: "bannerV2" },
+  { label: "Premium", value: "premium" },
+  { label: "Nova", value: "nova" },
+];
+
+const POSITION_OPTIONS = [
+  { label: "Left side", value: "ltr" },
+  { label: "Right side", value: "rtl" },
+];
+
+const SAVE_BAR_ID = "inta-banner-settings-save-bar";
+
+function cloneConfig(c: IntaConfig): IntaConfig {
+  return {
+    ...c,
+    settings: {
+      ...c.settings,
+      requiredCookies: c.settings.requiredCookies.map((r) => ({ ...r })),
+      keepInLocalStorage: [...c.settings.keepInLocalStorage],
+    },
+  };
+}
+
+function configToFormData(c: IntaConfig): FormData {
+  const fd = new FormData();
+  fd.set("policy_link", c.policy_link);
+  fd.set("rootDomain", c.settings.rootDomain);
+  fd.set("company", c.settings.company);
+  fd.set("arrange", c.settings.arrange);
+  fd.set("color", c.settings.color);
+  fd.set("novaBackgroundColor", c.settings.novaBackgroundColor);
+  fd.set("logo", c.settings.logo);
+  fd.set("design", c.settings.design);
+  fd.set("language", c.settings.language);
+  fd.set("gtagId", c.settings.gtagId);
+  fd.set("requiredCookies", JSON.stringify(c.settings.requiredCookies));
+  fd.set("keepInLocalStorage", JSON.stringify(c.settings.keepInLocalStorage));
+  return fd;
+}
+
+// Narrow: one column — Appearance, then the preview, then everything else, so
+// the preview sits right under the controls that change it most.
+// Wide: the preview gets its own sticky column next to the form.
+const SETTINGS_GRID_CSS = `
+.inta-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--p-space-400);
+}
+.inta-settings-preview-frame { height: 480px; }
+@media (min-width: 48em) {
+  .inta-settings-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .inta-settings-appearance { grid-column: 1; grid-row: 1; }
+  .inta-settings-rest { grid-column: 1; grid-row: 2; }
+  .inta-settings-preview {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+  }
+  .inta-settings-preview-sticky {
+    position: sticky;
+    top: var(--p-space-400);
+  }
+  .inta-settings-preview-frame { height: max(420px, calc(100vh - 160px)); }
+}
+`;
+
+function BannerPreviewFrame({ src }: { src: string }) {
+  return (
+    <Box
+      borderWidth="025"
+      borderColor="border"
+      borderRadius="200"
+      overflowX="hidden"
+      overflowY="hidden"
+    >
+      <iframe
+        title="Intastellar Consents banner preview"
+        sandbox="allow-scripts allow-same-origin allow-forms"
+        className="inta-settings-preview-frame"
+        style={{ width: "100%", border: "none", display: "block" }}
+        src={src}
+      />
+    </Box>
+  );
+}
+
 export default function Index() {
   const {
     config: initial,
     themeEditorEmbedUrl,
     shopifyConsentLogOverviewUrl,
+    appEmbedStatus: initialEmbedStatus,
+    settingsSaved,
+    storefrontUrl,
     shop,
     onboardingCompleted,
     bannerPreviewUrl,
   } = useLoaderData<typeof loader>();
+  const shopify = useAppBridge();
+
   const fetcher = useFetcher<typeof action>();
   const logoFetcher = useFetcher<typeof action>();
-  const [detectedShopLogo, setDetectedShopLogo] = useState<string | null>(
-    null,
-  );
+  const embedFetcher = useFetcher<typeof action>();
+
+  const [detectedShopLogo, setDetectedShopLogo] = useState<string | null>(null);
   const [logoLoadError, setLogoLoadError] = useState<string | null>(null);
   const [logoLoadDiagnostics, setLogoLoadDiagnostics] = useState<string[]>([]);
   const [shopBrandColor, setShopBrandColor] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  // `saved` is what's stored on the shop; `config` is what's on screen. The
+  // save bar shows whenever they differ.
+  const [saved, setSaved] = useState<IntaConfig>(() => cloneConfig(initial));
+  const [config, setConfig] = useState<IntaConfig>(() => cloneConfig(initial));
+
+  const dirty = useMemo(
+    () => JSON.stringify(saved) !== JSON.stringify(config),
+    [saved, config],
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<IntaConfig["settings"]>) => {
+      setConfig((c) => ({ ...c, settings: { ...c.settings, ...patch } }));
+    },
+    [],
+  );
+
+  // ---- App embed status ----------------------------------------------------
+  const embedStatus =
+    embedFetcher.data &&
+    "intent" in embedFetcher.data &&
+    embedFetcher.data.intent === "checkEmbed"
+      ? embedFetcher.data.status
+      : initialEmbedStatus;
+  const checkingEmbed = embedFetcher.state !== "idle";
+
+  const recheckEmbed = useCallback(() => {
+    embedFetcher.submit({ intent: "checkEmbed" }, { method: "post" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Merchants activate the embed in another tab; check again when they return.
+  useEffect(() => {
+    if (embedStatus === "active") return;
+    const onFocus = () => {
+      if (embedFetcher.state === "idle") recheckEmbed();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [embedStatus, embedFetcher.state, recheckEmbed]);
+
+  // ---- Store logo / brand color detection ----------------------------------
   // true until the first (automatic) detection resolves; distinguishes the
   // passive on-mount attempt (prefill empty fields only) from an explicit
   // "Use store logo" click (always apply).
@@ -323,30 +497,6 @@ export default function Index() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const initialConfig = useMemo((): IntaConfig => {
-    return { ...initial, settings: { ...initial.settings } };
-  }, [initial]);
-
-  const [config, setConfig] = useState<IntaConfig>(initialConfig);
-  const [requiredCookiesRows, setRequiredCookiesRows] = useState<
-    IntaRequiredCookie[]
-  >(() => [...initialConfig.settings.requiredCookies]);
-  const [keepInLocalStorageRaw, setKeepInLocalStorageRaw] = useState(() =>
-    initial.settings.keepInLocalStorage.length
-      ? JSON.stringify(initial.settings.keepInLocalStorage)
-      : "",
-  );
-
-  const updateSettings = useCallback(
-    (patch: Partial<IntaConfig["settings"]>) => {
-      setConfig((c) => ({
-        ...c,
-        settings: { ...c.settings, ...patch },
-      }));
-    },
-    [],
-  );
-
   useEffect(() => {
     const data = logoFetcher.data;
     if (!data || !("intent" in data) || data.intent !== "loadShopLogo") return;
@@ -358,7 +508,7 @@ export default function Index() {
       setShopBrandColor(data.color ?? null);
       setLogoLoadError(null);
       setLogoLoadDiagnostics([]);
-      setConfig((c) => ({
+      const apply = (c: IntaConfig): IntaConfig => ({
         ...c,
         settings: {
           ...c.settings,
@@ -367,761 +517,336 @@ export default function Index() {
             ? c.settings.color || data.color || c.settings.color
             : data.color || c.settings.color,
         },
-      }));
+      });
+      setConfig(apply);
+      // The silent prefill on load fills gaps rather than being an edit by
+      // the merchant, so it shouldn't pop the save bar on every visit.
+      if (isAutoDetect) setSaved(apply);
       return;
     }
     if (!data.ok && "message" in data) {
-      const diagnostics =
+      setLogoLoadDiagnostics(
         "diagnostics" in data && Array.isArray(data.diagnostics)
           ? data.diagnostics
-          : [];
-      setLogoLoadDiagnostics(diagnostics);
-      if (!isAutoDetect) {
-        setLogoLoadError(data.message);
-      }
+          : [],
+      );
+      if (!isAutoDetect) setLogoLoadError(data.message);
     }
   }, [logoFetcher.data]);
 
+  const useStoreLogo = useCallback(() => {
+    setLogoLoadError(null);
+    setLogoLoadDiagnostics([]);
+    if (detectedShopLogo) {
+      updateSettings({ logo: detectedShopLogo });
+      return;
+    }
+    logoFetcher.submit({ intent: "loadShopLogo" }, { method: "post" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detectedShopLogo, updateSettings]);
+
+  // ---- Save / discard ------------------------------------------------------
+  const saving = fetcher.state !== "idle";
+  const saveError =
+    fetcher.data && "ok" in fetcher.data && fetcher.data.ok === false
+      ? fetcher.data.message
+      : null;
+
   useEffect(() => {
     const data = fetcher.data;
-    if (data && "ok" in data && data.ok === true && "config" in data) {
-      setConfig(data.config);
-      setRequiredCookiesRows([...data.config.settings.requiredCookies]);
-      setKeepInLocalStorageRaw(
-        data.config.settings.keepInLocalStorage.length
-          ? JSON.stringify(data.config.settings.keepInLocalStorage)
-          : "",
-      );
+    if (fetcher.state !== "idle") return;
+    if (data && data.ok === true && "config" in data) {
+      setSaved(cloneConfig(data.config));
+      setConfig(cloneConfig(data.config));
+      shopify.toast.show("Banner settings saved");
     }
-  },
-    [fetcher.data]
-  );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.data, fetcher.state]);
 
-  const previewConfig = useMemo(
-    (): IntaConfig => ({
-      ...config,
-      settings: {
-        ...config.settings,
-        requiredCookies: requiredCookiesRows,
-        keepInLocalStorage: parseStringArray(keepInLocalStorageRaw),
-      },
-    }),
-    [config, requiredCookiesRows, keepInLocalStorageRaw],
-  );
+  const save = () => fetcher.submit(configToFormData(config), { method: "post" });
+  const discard = () => setConfig(cloneConfig(saved));
 
-  const patchRequiredCookieRow = useCallback(
-    (index: number, patch: Partial<IntaRequiredCookie>) => {
-      setRequiredCookiesRows((rows) =>
-        rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
-      );
-    },
-    [],
-  );
-
-  const addRequiredCookieRow = useCallback(() => {
-    setRequiredCookiesRows((rows) => [
-      ...rows,
-      {
-        cookie: "",
-        domain: "",
-        provider: "",
-        type: "",
-        purpose: "",
-      },
-    ]);
-  }, []);
-
-  const removeRequiredCookieRow = useCallback((index: number) => {
-    setRequiredCookiesRows((rows) => rows.filter((_, i) => i !== index));
-  }, []);
-
+  // ---- Preview -------------------------------------------------------------
   // Each config change reloads the preview page (re-running uc.js). That runs
   // in the preview's own process, but reloading on every keystroke still
   // wastes work, so only update the preview after edits pause for a moment.
-  const [debouncedPreviewConfig, setDebouncedPreviewConfig] =
-    useState(previewConfig);
-
+  const [debouncedPreviewConfig, setDebouncedPreviewConfig] = useState(config);
   useEffect(() => {
-    const timer = setTimeout(
-      () => setDebouncedPreviewConfig(previewConfig),
-      400,
-    );
+    const timer = setTimeout(() => setDebouncedPreviewConfig(config), 400);
     return () => clearTimeout(timer);
-  }, [previewConfig]);
+  }, [config]);
 
   const previewSrc = useMemo(
     () => buildPreviewSrc(bannerPreviewUrl, debouncedPreviewConfig),
     [bannerPreviewUrl, debouncedPreviewConfig],
   );
 
-  const saving =
-    fetcher.state === "submitting" || fetcher.state === "loading";
-  const saveError =
-    fetcher.data && "ok" in fetcher.data && fetcher.data.ok === false
-      ? fetcher.data.message
-      : null;
-  const saveOk =
-    fetcher.data && "ok" in fetcher.data && fetcher.data.ok === true;
+  const previewHint = "This is how the banner will look on your store.";
+
+  const s = config.settings;
+  const standardCookies = useMemo(
+    () => shopifyStandardCookies(s.rootDomain || shop.primaryDomainHost),
+    [s.rootDomain, shop.primaryDomainHost],
+  );
+
+  const appearanceCard = (
+    <Card>
+      <BlockStack gap="400">
+        <Text as="h2" variant="headingMd">
+          Appearance
+        </Text>
+        <FormLayout>
+          <FormLayout.Group>
+            <Select
+              label="Layout"
+              options={LAYOUT_OPTIONS}
+              value={s.design}
+              onChange={(v) => updateSettings({ design: v })}
+            />
+            <Select
+              label="Position"
+              options={POSITION_OPTIONS}
+              value={s.arrange}
+              onChange={(v) =>
+                updateSettings({ arrange: v === "rtl" ? "rtl" : "ltr" })
+              }
+            />
+          </FormLayout.Group>
+          <FormLayout.Group>
+            <ColorField
+              id="banner-color-picker"
+              label="Accent color"
+              value={s.color}
+              fallback="#1a1a1a"
+              onChange={(v) => updateSettings({ color: v })}
+              helpText={
+                shopBrandColor
+                  ? "Prefilled from your store's brand color."
+                  : undefined
+              }
+            />
+            {s.design === "nova" ? (
+              <ColorField
+                id="nova-background-color-picker"
+                label="Background color"
+                value={s.novaBackgroundColor}
+                fallback="#ffffff"
+                onChange={(v) => updateSettings({ novaBackgroundColor: v })}
+              />
+            ) : null}
+          </FormLayout.Group>
+          {logoLoadError ? (
+            <Banner
+              tone="warning"
+              onDismiss={() => {
+                setLogoLoadError(null);
+                setLogoLoadDiagnostics([]);
+              }}
+            >
+              <BlockStack gap="200">
+                <p>{logoLoadError}</p>
+                {logoLoadDiagnostics.length > 0 ? (
+                  <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+                    {logoLoadDiagnostics.map((line) => (
+                      <li key={line}>
+                        <Text as="span" variant="bodySm">
+                          {line}
+                        </Text>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </BlockStack>
+            </Banner>
+          ) : null}
+          <LogoPicker
+            value={s.logo}
+            shopName={shop.name}
+            detectedLogo={detectedShopLogo}
+            detecting={logoFetcher.state !== "idle"}
+            onChange={(logo) => updateSettings({ logo })}
+            onUseStoreLogo={useStoreLogo}
+          />
+        </FormLayout>
+      </BlockStack>
+    </Card>
+  );
+
+  const otherCards = (
+    <BlockStack gap="400">
+      <Card>
+        <BlockStack gap="400">
+          <Text as="h2" variant="headingMd">
+            Content
+          </Text>
+          <FormLayout>
+            <TextField
+              label="Company or brand name"
+              value={s.company}
+              onChange={(v) => updateSettings({ company: v })}
+              autoComplete="organization"
+            />
+            <TextField
+              label="Privacy policy URL"
+              value={config.policy_link}
+              onChange={(v) => setConfig((c) => ({ ...c, policy_link: v }))}
+              autoComplete="url"
+              helpText="Linked from the banner."
+            />
+            <Select
+              label="Language"
+              options={[...BANNER_LANGUAGE_OPTIONS]}
+              value={s.language}
+              onChange={(v) =>
+                updateSettings({ language: normalizeBannerLanguage(v) })
+              }
+              helpText="Auto matches the language of your storefront."
+            />
+          </FormLayout>
+        </BlockStack>
+      </Card>
+
+      <Card>
+        <BlockStack gap="400">
+          <Text as="h2" variant="headingMd">
+            Tracking
+          </Text>
+          <TextField
+            label="Google Analytics measurement ID"
+            value={s.gtagId}
+            onChange={(v) => updateSettings({ gtagId: v })}
+            autoComplete="off"
+            placeholder="G-XXXXXXXXXX"
+            helpText="Optional."
+          />
+          <IntegrationStatusList embedStatus={embedStatus} />
+        </BlockStack>
+      </Card>
+
+      <Card>
+        <BlockStack gap="400">
+          <InlineStack align="space-between" blockAlign="center">
+            <Text as="h2" variant="headingMd">
+              Advanced
+            </Text>
+            <Button
+              variant="plain"
+              disclosure={advancedOpen ? "up" : "down"}
+              onClick={() => setAdvancedOpen((o) => !o)}
+              ariaExpanded={advancedOpen}
+              ariaControls="inta-advanced-settings"
+            >
+              {advancedOpen ? "Hide" : "Show"}
+            </Button>
+          </InlineStack>
+          <Collapsible id="inta-advanced-settings" open={advancedOpen}>
+            <BlockStack gap="500">
+              <BlockStack gap="200">
+                <Text as="h3" variant="headingSm">
+                  Required cookies
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Cookies your store needs to work, such as cart or session
+                  cookies.
+                </Text>
+                <RequiredCookiesList
+                  standardCookies={standardCookies}
+                  cookies={s.requiredCookies}
+                  onChange={(requiredCookies) =>
+                    updateSettings({ requiredCookies })
+                  }
+                />
+              </BlockStack>
+              <TagInput
+                label="Keep in localStorage"
+                placeholder="Type a key and press Enter"
+                helpText="localStorage keys that should be kept."
+                values={s.keepInLocalStorage}
+                onChange={(keepInLocalStorage) =>
+                  updateSettings({ keepInLocalStorage })
+                }
+              />
+              <TextField
+                label="Root domain"
+                value={s.rootDomain}
+                onChange={(v) => updateSettings({ rootDomain: v })}
+                autoComplete="off"
+                helpText={`Defaults to ${shop.primaryDomainHost || shop.myshopifyDomain}.`}
+              />
+            </BlockStack>
+          </Collapsible>
+        </BlockStack>
+      </Card>
+    </BlockStack>
+  );
 
   return (
     <Page fullWidth>
       <TitleBar title="Intastellar Consents" />
+      <SaveBar id={SAVE_BAR_ID} open={dirty} discardConfirmation>
+        <button
+          variant="primary"
+          onClick={save}
+          loading={saving ? "" : undefined}
+          disabled={saving}
+        />
+        <button onClick={discard} disabled={saving} />
+      </SaveBar>
       <Suspense fallback={null}>
         <IntastellarOnboardingModal
           themeEditorEmbedUrl={themeEditorEmbedUrl}
           docsUrl={DOCS_URL}
+          storefrontUrl={storefrontUrl}
           onboardingCompleted={onboardingCompleted}
+          settingsSaved={settingsSaved}
+          embedStatus={embedStatus}
+          checkingEmbed={checkingEmbed}
+          onRecheckEmbed={recheckEmbed}
         />
       </Suspense>
       <BlockStack gap="500">
-        <Banner tone="info">
-          <BlockStack gap="200">
-            <Text as="p" variant="bodyMd">
-             To show the banner on your store, you need to activate the app embed. Click the button below to open the theme editor — then just save.
-            </Text>
-            <InlineStack gap="300" wrap>
-              <InlineStack wrap blockAlign="start" gap="400">
-                <Button url={themeEditorEmbedUrl} target="_blank">
-                  Open theme editor (activate embed)
-                </Button>
-                <Button url={shopifyConsentLogOverviewUrl}>
-                  Consent log (Shopify)
-                </Button>
-              </InlineStack>
-              <Button url={DOCS_URL} target="_blank" variant="plain">
-                Documentation
-              </Button>
-              <Button url={HELP_URL} target="_blank" variant="plain">
-                Help center
-              </Button>
-            </InlineStack>
-          </BlockStack>
-        </Banner>
+        <AppEmbedStatusCard
+          status={embedStatus}
+          checking={checkingEmbed}
+          themeEditorEmbedUrl={themeEditorEmbedUrl}
+          consentLogUrl={shopifyConsentLogOverviewUrl}
+          onRecheck={recheckEmbed}
+        />
 
         {saveError ? <Banner tone="critical">{saveError}</Banner> : null}
-        {saveOk ? (
-          <Banner tone="success">Banner settings saved to your shop.</Banner>
-        ) : null}
 
-        <Layout>
-          <Layout.Section variant="oneThird">
-            <Card>
-              <BlockStack gap="400">
-                <Text as="h2" variant="headingMd">
-                  Banner configuration
-                </Text>
-                <fetcher.Form method="post">
-                  <BlockStack gap="300">
-                    <TextField
-                      label="Privacy policy URL"
-                      name="policy_link"
-                      value={config.policy_link}
-                      onChange={(v) =>
-                        setConfig((c) => ({ ...c, policy_link: v }))
-                      }
-                      autoComplete="url"
-                      helpText="Linked from the banner; must be a valid URL on your store."
-                    />
-                    <TextField
-                      label="Root domain"
-                      name="rootDomain"
-                      value={config.settings.rootDomain}
-                      onChange={(v) => updateSettings({ rootDomain: v })}
-                      autoComplete="off"
-                      helpText={`Default from your shop: ${shop.primaryDomainHost || shop.myshopifyDomain}`}
-                    />
-                    <TextField
-                      label="Company / brand"
-                      name="company"
-                      value={config.settings.company}
-                      onChange={(v) => updateSettings({ company: v })}
-                      autoComplete="organization"
-                    />
-                    <InlineStack gap="400" wrap blockAlign="start">
-                      <Box minWidth="200px">
-                        <Select
-                          label="Banner Position"
-                          name="arrange"
-                          options={[
-                            { label: "Left side", value: "ltr" },
-                            { label: "Right side", value: "rtl" },
-                          ]}
-                          value={config.settings.arrange}
-                          onChange={(v) =>
-                            updateSettings({
-                              arrange: v === "rtl" ? "rtl" : "ltr",
-                            })
-                          }
-                        />
-                      </Box>
-                      <Box minWidth="200px">
-                        <BlockStack gap="200">
-                          <Text as="span" variant="bodyMd" fontWeight="medium">
-                            Banner Color
-                          </Text>
-                          <InlineStack gap="200" blockAlign="center">
-                            <label htmlFor="banner-color-picker" style={{ lineHeight: 0 }}>
-                              <input
-                                id="banner-color-picker"
-                                type="color"
-                                value={
-                                  /^#[0-9A-Fa-f]{6}$/.test(config.settings.color)
-                                    ? config.settings.color
-                                    : "#1a1a1a"
-                                }
-                                onChange={(e) =>
-                                  updateSettings({ color: e.target.value })
-                                }
-                                aria-label="Banner color"
-                                style={{
-                                  width: 44,
-                                  height: 36,
-                                  padding: 2,
-                                  border: "1px solid var(--p-color-border)",
-                                  borderRadius: "var(--p-border-radius-200)",
-                                  cursor: "pointer",
-                                  backgroundColor: "transparent",
-                                }}
-                              />
-                            </label>
-                            <Box minWidth="110px">
-                              <TextField
-                                labelHidden
-                                label="Hex"
-                                name="color"
-                                value={config.settings.color}
-                                onChange={(v) => updateSettings({ color: v })}
-                                autoComplete="off"
-                                placeholder="#1a1a1a"
-                              />
-                            </Box>
-                          </InlineStack>
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            {shopBrandColor
-                              ? "Prefilled from your shop brand settings when empty."
-                              : "Pick a color or enter hex (e.g. #1a1a1a)"}
-                          </Text>
-                        </BlockStack>
-                      </Box>
-                    </InlineStack>
-                    <BlockStack gap="300">
-                      {logoLoadError ? (
-                        <Banner tone="warning" onDismiss={() => {
-                          setLogoLoadError(null);
-                          setLogoLoadDiagnostics([]);
-                        }}>
-                          <BlockStack gap="200">
-                            <p>{logoLoadError}</p>
-                            {logoLoadDiagnostics.length > 0 ? (
-                              <BlockStack gap="100">
-                                <Text as="p" variant="bodySm" fontWeight="medium">
-                                  Details
-                                </Text>
-                                <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-                                  {logoLoadDiagnostics.map((line) => (
-                                    <li key={line}>
-                                      <Text as="span" variant="bodySm">
-                                        {line}
-                                      </Text>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </BlockStack>
-                            ) : null}
-                          </BlockStack>
-                        </Banner>
-                      ) : null}
-                      {!logoLoadError &&
-                      !detectedShopLogo &&
-                      logoLoadDiagnostics.length > 0 ? (
-                        <Banner tone="info">
-                          <BlockStack gap="200">
-                            <p>
-                              Store logo was not detected automatically. Use the
-                              button below to try again after adding a logo in your
-                              theme, or paste a URL manually.
-                            </p>
-                            <BlockStack gap="100">
-                              <Text as="p" variant="bodySm" fontWeight="medium">
-                                Details
-                              </Text>
-                              <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-                                {logoLoadDiagnostics.map((line) => (
-                                  <li key={line}>
-                                    <Text as="span" variant="bodySm">
-                                      {line}
-                                    </Text>
-                                  </li>
-                                ))}
-                              </ul>
-                            </BlockStack>
-                          </BlockStack>
-                        </Banner>
-                      ) : null}
-                      <TextField
-                        label="Logo URL"
-                        name="logo"
-                        value={config.settings.logo}
-                        onChange={(v) => updateSettings({ logo: v })}
-                        autoComplete="off"
-                        helpText="Paste an absolute https:// URL, or use the button below to load your theme logo."
-                      />
-                      {config.settings.logo.trim() ? (
-                        <Box
-                          padding="300"
-                          background="bg-surface-secondary"
-                          borderRadius="200"
-                        >
-                          <BlockStack gap="200">
-                            <Text as="p" variant="bodySm" fontWeight="medium">
-                              Logo preview
-                            </Text>
-                            <Image
-                              source={config.settings.logo.trim()}
-                              alt={`${shop.name} logo`}
-                              width={160}
-                            />
-                          </BlockStack>
-                        </Box>
-                      ) : detectedShopLogo ? (
-                        <Box
-                          padding="300"
-                          background="bg-surface-secondary"
-                          borderRadius="200"
-                        >
-                          <BlockStack gap="200">
-                            <Text as="p" variant="bodySm" fontWeight="medium">
-                              Detected store logo
-                            </Text>
-                            <Image
-                              source={detectedShopLogo}
-                              alt={`${shop.name} store logo`}
-                              width={160}
-                            />
-                          </BlockStack>
-                        </Box>
-                      ) : null}
-                      <InlineStack gap="200" blockAlign="center">
-                        <Button
-                          loading={logoFetcher.state !== "idle"}
-                          onClick={() => {
-                            setLogoLoadError(null);
-                            setLogoLoadDiagnostics([]);
-                            if (detectedShopLogo) {
-                              updateSettings({ logo: detectedShopLogo });
-                              return;
-                            }
-                            logoFetcher.submit(
-                              { intent: "loadShopLogo" },
-                              { method: "post" },
-                            );
-                          }}
-                          disabled={
-                            Boolean(detectedShopLogo) &&
-                            config.settings.logo === detectedShopLogo
-                          }
-                        >
-                          Use store logo
-                        </Button>
-                        {detectedShopLogo &&
-                        config.settings.logo === detectedShopLogo ? (
-                          <Text as="span" variant="bodySm" tone="success">
-                            Store logo applied
-                          </Text>
-                        ) : null}
-                      </InlineStack>
-                    </BlockStack>
-                    <InlineStack gap="400" wrap blockAlign="start">
-                      <Box minWidth="200px">
-                        <Select
-                          label="Banner language"
-                          name="language"
-                          options={[...BANNER_LANGUAGE_OPTIONS]}
-                          value={config.settings.language}
-                          onChange={(v) =>
-                            updateSettings({
-                              language: normalizeBannerLanguage(v),
-                            })
-                          }
-                          helpText="Auto uses your theme's HTML lang attribute."
-                        />
-                      </Box>
-                      <Box minWidth="200px">
-                        <Select
-                          label="Banner Layout"
-                          name="design"
-                          options={[
-                            { label: "Overlay", value: "overlay" },
-                            { label: "Full width banner", value: "banner" },
-                            { label: "Banner", value: "bannerV2" },
-                            { label: "Premium", value: "premium" },
-                            { label: "Nova", value: "nova" },
-                          ]}
-                          value={config.settings.design}
-                          onChange={(v) =>
-                            updateSettings({
-                              design: v,
-                            })
-                          }
-                        />
-                      </Box>
-                      {config.settings.design === "nova" ? (
-                        <Box minWidth="200px">
-                          <BlockStack gap="200">
-                            <Text as="span" variant="bodyMd" fontWeight="medium">
-                              Nova Background Color
-                            </Text>
-                            <InlineStack gap="200" blockAlign="center">
-                              <label
-                                htmlFor="nova-background-color-picker"
-                                style={{ lineHeight: 0 }}
-                              >
-                                <input
-                                  id="nova-background-color-picker"
-                                  type="color"
-                                  value={
-                                    /^#[0-9A-Fa-f]{6}$/.test(
-                                      config.settings.novaBackgroundColor,
-                                    )
-                                      ? config.settings.novaBackgroundColor
-                                      : "#ffffff"
-                                  }
-                                  onChange={(e) =>
-                                    updateSettings({
-                                      novaBackgroundColor: e.target.value,
-                                    })
-                                  }
-                                  aria-label="Nova background color"
-                                  style={{
-                                    width: 44,
-                                    height: 36,
-                                    padding: 2,
-                                    border: "1px solid var(--p-color-border)",
-                                    borderRadius: "var(--p-border-radius-200)",
-                                    cursor: "pointer",
-                                    backgroundColor: "transparent",
-                                  }}
-                                />
-                              </label>
-                              <Box minWidth="110px">
-                                <TextField
-                                  labelHidden
-                                  label="Hex"
-                                  name="novaBackgroundColor"
-                                  value={config.settings.novaBackgroundColor}
-                                  onChange={(v) =>
-                                    updateSettings({ novaBackgroundColor: v })
-                                  }
-                                  autoComplete="off"
-                                  placeholder="#ffffff"
-                                />
-                              </Box>
-                            </InlineStack>
-                            <Text as="p" variant="bodySm" tone="subdued">
-                              Background color used by the Nova banner layout.
-                            </Text>
-                          </BlockStack>
-                        </Box>
-                      ) : (
-                        <input
-                          type="hidden"
-                          name="novaBackgroundColor"
-                          value={config.settings.novaBackgroundColor}
-                        />
-                      )}
-                    </InlineStack>
-                    <TextField
-                      label="Google Analytics / gtag ID"
-                      name="gtagId"
-                      value={config.settings.gtagId}
-                      onChange={(v) => updateSettings({ gtagId: v })}
-                      autoComplete="off"
-                      helpText="Optional, e.g. G-XXXXXXXXXX"
-                    />
-                    <BlockStack gap="200">
-                      <Text as="p" variant="bodyMd" fontWeight="semibold">
-                        Required cookies
-                      </Text>
-                      <Text as="p" variant="bodySm" tone="subdued">
-                        Cookie name, domain, provider, type (e.g. functional), and
-                        purpose. Saved as JSON on your installation metafield.
-                      </Text>
-                      <input
-                        type="hidden"
-                        name="requiredCookies"
-                        value={JSON.stringify(requiredCookiesRows)}
-                        readOnly
-                      />
-                      <Box overflowX="scroll">
-                        <table
-                          style={{
-                            width: "100%",
-                            minWidth: "720px",
-                            borderCollapse: "collapse",
-                          }}
-                        >
-                          <thead>
-                            <tr>
-                              <th
-                                style={{
-                                  textAlign: "left",
-                                  padding: "8px 8px 8px 0",
-                                  borderBottom:
-                                    "1px solid var(--p-color-border)",
-                                  fontSize: "var(--p-font-size-300)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Cookie
-                              </th>
-                              <th
-                                style={{
-                                  textAlign: "left",
-                                  padding: "8px",
-                                  borderBottom:
-                                    "1px solid var(--p-color-border)",
-                                  fontSize: "var(--p-font-size-300)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Domain
-                              </th>
-                              <th
-                                style={{
-                                  textAlign: "left",
-                                  padding: "8px",
-                                  borderBottom:
-                                    "1px solid var(--p-color-border)",
-                                  fontSize: "var(--p-font-size-300)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Provider
-                              </th>
-                              <th
-                                style={{
-                                  textAlign: "left",
-                                  padding: "8px",
-                                  borderBottom:
-                                    "1px solid var(--p-color-border)",
-                                  fontSize: "var(--p-font-size-300)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Type
-                              </th>
-                              <th
-                                style={{
-                                  textAlign: "left",
-                                  padding: "8px",
-                                  borderBottom:
-                                    "1px solid var(--p-color-border)",
-                                  fontSize: "var(--p-font-size-300)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Purpose
-                              </th>
-                              <th
-                                style={{
-                                  width: 88,
-                                  padding: "8px",
-                                  borderBottom:
-                                    "1px solid var(--p-color-border)",
-                                }}
-                              />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {requiredCookiesRows.length === 0 ? (
-                              <tr>
-                                <td
-                                  colSpan={6}
-                                  style={{
-                                    padding: "12px 0",
-                                    color: "var(--p-color-text-secondary)",
-                                  }}
-                                >
-                                  <Text as="span" variant="bodySm" tone="subdued">
-                                    No cookies yet. Use &quot;Add cookie&quot; to
-                                    add one.
-                                  </Text>
-                                </td>
-                              </tr>
-                            ) : (
-                              requiredCookiesRows.map((row, i) => (
-                                <tr key={i}>
-                                  <td
-                                    style={{
-                                      padding: "8px 8px 8px 0",
-                                      verticalAlign: "top",
-                                    }}
-                                  >
-                                    <TextField
-                                      labelHidden
-                                      label="Cookie"
-                                      value={row.cookie}
-                                      onChange={(v) =>
-                                        patchRequiredCookieRow(i, { cookie: v })
-                                      }
-                                      autoComplete="off"
-                                    />
-                                  </td>
-                                  <td
-                                    style={{
-                                      padding: "8px",
-                                      verticalAlign: "top",
-                                    }}
-                                  >
-                                    <TextField
-                                      labelHidden
-                                      label="Domain"
-                                      value={row.domain}
-                                      onChange={(v) =>
-                                        patchRequiredCookieRow(i, { domain: v })
-                                      }
-                                      autoComplete="off"
-                                    />
-                                  </td>
-                                  <td
-                                    style={{
-                                      padding: "8px",
-                                      verticalAlign: "top",
-                                    }}
-                                  >
-                                    <TextField
-                                      labelHidden
-                                      label="Provider"
-                                      value={row.provider}
-                                      onChange={(v) =>
-                                        patchRequiredCookieRow(i, {
-                                          provider: v,
-                                        })
-                                      }
-                                      autoComplete="off"
-                                    />
-                                  </td>
-                                  <td
-                                    style={{
-                                      padding: "8px",
-                                      verticalAlign: "top",
-                                      minWidth: 120,
-                                    }}
-                                  >
-                                    <TextField
-                                      labelHidden
-                                      label="Type"
-                                      value={row.type}
-                                      onChange={(v) =>
-                                        patchRequiredCookieRow(i, { type: v })
-                                      }
-                                      autoComplete="off"
-                                      placeholder="e.g. functional"
-                                    />
-                                  </td>
-                                  <td
-                                    style={{
-                                      padding: "8px",
-                                      verticalAlign: "top",
-                                      minWidth: 200,
-                                    }}
-                                  >
-                                    <TextField
-                                      labelHidden
-                                      label="Purpose"
-                                      value={row.purpose}
-                                      onChange={(v) =>
-                                        patchRequiredCookieRow(i, { purpose: v })
-                                      }
-                                      autoComplete="off"
-                                      multiline={2}
-                                    />
-                                  </td>
-                                  <td
-                                    style={{
-                                      padding: "8px",
-                                      verticalAlign: "top",
-                                    }}
-                                  >
-                                    <Button
-                                      submit={false}
-                                      variant="plain"
-                                      tone="critical"
-                                      onClick={() => removeRequiredCookieRow(i)}
-                                    >
-                                      Remove
-                                    </Button>
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </Box>
-                      <InlineStack>
-                        <Button submit={false} onClick={addRequiredCookieRow}>
-                          Add cookie
-                        </Button>
-                      </InlineStack>
-                    </BlockStack>
-                    <TextField
-                      label="Keep in localStorage"
-                      name="keepInLocalStorage"
-                      value={keepInLocalStorageRaw}
-                      onChange={setKeepInLocalStorageRaw}
-                      multiline={3}
-                      autoComplete="off"
-                      helpText="JSON array of strings, or comma-separated values (parsed on save)"
-                    />
-                    <InlineStack>
-                      <Button submit variant="primary" loading={saving}>
-                        Save
-                      </Button>
-                    </InlineStack>
-                  </BlockStack>
-                </fetcher.Form>
-              </BlockStack>
-            </Card>
-          </Layout.Section>
-
-          <Layout.Section variant="oneThird">
-            <Card>
-              <BlockStack gap="300">
-                <Text as="h2" variant="headingMd">
-                  Live preview
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Preview HTML puts <code>window.INTA</code> and{" "}
-                  <code>uc.js</code> in <code>&lt;head&gt;</code> (right after
-                  charset/viewport), like the Intastellar Consents documentation. Changes update as
-                  you edit; saving persists to the storefront embed.
-                </Text>
-                <Box
-                  padding="0"
-                  borderWidth="025"
-                  borderColor="border"
-                  borderRadius="200"
-                  overflowX="hidden"
-                  overflowY="hidden"
-                  minHeight="420px"
-                >
-                  <iframe
-                    title="Intastellar Consents banner preview"
-                    sandbox="allow-scripts allow-same-origin allow-forms"
-                    style={{
-                      width: "100%",
-                      height: "720px",
-                      border: "none",
-                      display: "block",
-                    }}
-                    src={previewSrc}
-                  />
-                </Box>
-              </BlockStack>
-            </Card>
-          </Layout.Section>
-        </Layout>
+        <style>{SETTINGS_GRID_CSS}</style>
+        <div className="inta-settings-grid">
+          <div className="inta-settings-appearance">{appearanceCard}</div>
+          <div className="inta-settings-preview">
+            <div className="inta-settings-preview-sticky">
+              <Card>
+                <BlockStack gap="300">
+                  <Text as="h2" variant="headingMd">
+                    Preview
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {previewHint}
+                  </Text>
+                  <BannerPreviewFrame src={previewSrc} />
+                </BlockStack>
+              </Card>
+            </div>
+          </div>
+          <div className="inta-settings-rest">{otherCards}</div>
+        </div>
       </BlockStack>
+      <FooterHelp>
+        Need help? Read the{" "}
+        <Link url={DOCS_URL} target="_blank">
+          documentation
+        </Link>{" "}
+        or visit the{" "}
+        <Link url={HELP_URL} target="_blank">
+          help center
+        </Link>
+        .
+      </FooterHelp>
     </Page>
   );
 }

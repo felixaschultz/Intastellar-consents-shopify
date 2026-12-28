@@ -631,7 +631,7 @@ async function resolveThemeLogoReference(
   return null;
 }
 
-async function loadMainThemeSettingsJson(
+export async function loadMainThemeSettingsJson(
   admin: AdminClient,
 ): Promise<{ parsed: Record<string, unknown> | null; diagnostics: string[] }> {
   const diagnostics: string[] = [];
