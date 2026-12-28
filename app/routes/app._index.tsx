@@ -50,6 +50,7 @@ import {
   fetchAppEmbedStatus,
 } from "../lib/theme-app-extension.server";
 import { throwGraphqlFailure } from "../lib/admin-graphql.server";
+import { scanThemeForIntegrations } from "../lib/integration-detection.server";
 import { publicSiteBase, SHOPIFY_APP_IDENTITY } from "../lib/shopify-app-seo";
 
 // Code-split: most page loads are returning merchants who've already
@@ -177,7 +178,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 // "loadShopLogo" and "checkEmbed" only read data, so there's nothing to refresh
 // afterwards. Revalidating re-ran this loader (auth + Admin API calls) and
 // re-rendered the whole form a few seconds into every page load.
-const READ_ONLY_INTENTS = new Set(["loadShopLogo", "checkEmbed"]);
+const READ_ONLY_INTENTS = new Set([
+  "loadShopLogo",
+  "checkEmbed",
+  "detectIntegrations",
+]);
 export const shouldRevalidate: ShouldRevalidateFunction = ({
   formData,
   defaultShouldRevalidate,
@@ -192,6 +197,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
+
+  if (intent === "detectIntegrations") {
+    return {
+      ok: true as const,
+      intent: "detectIntegrations" as const,
+      scan: await scanThemeForIntegrations(admin),
+    };
+  }
 
   if (intent === "checkEmbed") {
     return {
@@ -436,6 +449,7 @@ export default function Index() {
   const fetcher = useFetcher<typeof action>();
   const logoFetcher = useFetcher<typeof action>();
   const embedFetcher = useFetcher<typeof action>();
+  const integrationsFetcher = useFetcher<typeof action>();
 
   const [detectedShopLogo, setDetectedShopLogo] = useState<string | null>(null);
   const [logoLoadError, setLogoLoadError] = useState<string | null>(null);
@@ -483,6 +497,22 @@ export default function Index() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [embedStatus, embedFetcher.state, recheckEmbed]);
+
+  // ---- Integration detection -----------------------------------------------
+  // Reads every snippet/section in the theme, so it runs after first paint.
+  const detectIntegrations = useCallback(() => {
+    integrationsFetcher.submit({ intent: "detectIntegrations" }, { method: "post" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    detectIntegrations();
+  }, [detectIntegrations]);
+  const integrationScan =
+    integrationsFetcher.data &&
+    "intent" in integrationsFetcher.data &&
+    integrationsFetcher.data.intent === "detectIntegrations"
+      ? integrationsFetcher.data.scan
+      : null;
 
   // ---- Store logo / brand color detection ----------------------------------
   // true until the first (automatic) detection resolves; distinguishes the
@@ -719,7 +749,13 @@ export default function Index() {
             placeholder="G-XXXXXXXXXX"
             helpText="Optional."
           />
-          <IntegrationStatusList embedStatus={embedStatus} />
+          <IntegrationStatusList
+            embedStatus={embedStatus}
+            scan={integrationScan}
+            scanning={integrationsFetcher.state !== "idle"}
+            onRescan={detectIntegrations}
+            savedGtagId={saved.settings.gtagId}
+          />
         </BlockStack>
       </Card>
 

@@ -47,7 +47,7 @@ function formatCheckoutGraphQLError(
 }
 
 /** Theme file bodies can be text, base64, or a short-lived URL per Admin API. */
-async function themeFileBodyToUtf8(
+export async function themeFileBodyToUtf8(
   body: Record<string, unknown> | null | undefined,
 ): Promise<string | null> {
   if (!body || typeof body !== "object") return null;
