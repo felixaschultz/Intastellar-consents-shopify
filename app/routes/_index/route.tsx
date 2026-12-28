@@ -39,9 +39,10 @@ const buildLandingIntaConfig = (rootDomain: string) => ({
     gtagId: "G-86T4LDB766",
     arrange: "rtl",
     design: "nova",
+    novaBackgroundColor: "#fff",
     requiredCookies: [],
     keepInLocalStorage: [],
-    logo: "https://consentsplatform.com/assets/combined-intastellar-shopify-9l5Y1w6a.svg",
+    logo: "https://www.intastellar.eu/assets/logos/intastellar-consents-logo.svg",
   },
 });
 
@@ -50,8 +51,8 @@ export const handle = {
   jsonLdSchema,
   headScripts: [
     {
-      src: "https://consents.cdn.intastellarsolutions.com/uc.js",
-      async: true,
+      src: "https://cdn.intastellar.eu/uc.js",
+      async: false,
     },
     {
       src: "https://analytics.consentsmanagement.com/api/a",
