@@ -3,6 +3,7 @@ import {
   normalizeBannerLanguage,
   type BannerLanguage,
 } from "./intastellar-banner-languages";
+import { shopifyStandardCookies } from "./shopify-standard-cookies";
 
 type AdminClient = {
   graphql: (
@@ -66,7 +67,7 @@ export function defaultIntaConfig(shop: {
       design: "overlay",
       language: "auto",
       gtagId: "",
-      requiredCookies: [],
+      requiredCookies: shopifyStandardCookies(host),
       keepInLocalStorage: [],
     },
   };
